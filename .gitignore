@@ -16,3 +16,6 @@ Thumbs.db
 .vscode/
 .idea/
 Debian_Venv/
+Windows_Venv/
+mac_venv/
+venv/
