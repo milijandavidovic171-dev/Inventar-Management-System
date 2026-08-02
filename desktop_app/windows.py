@@ -3,46 +3,100 @@ import customtkinter as ctk
 from tkinter import messagebox, ttk
 import sqlite3
 
+# Einheitliche Design-Palette
+BG_MAIN = ("#F2F4F7", "#0F111A")  # Helles Grau für Light Mode, sehr dunkles Grau für Dark Mode
+BG_CARD = ("#FFFFFF", "#161925")  # Weiß für Light Mode, dunkles Grau für Dark Mode
+TEXT_MAIN = ("#1C1C1E", "#FFFFFF") # Sehr dunkles Grau für Text im Light Mode, reines Weiß für Dark Mode
+ACCENT_COLOR = ("#007AFF", "#7000FF")  # Blau für Light Mode, Lila für Dark Mode
+HOVER_COLOR = ("#E5E9F0", "#22263F") # Sanfter Hover-Ton
+
 class BaseFrame(ctk.CTkFrame):
     """Basis-Klasse für alle Fenster-Frames."""
     def __init__(self, master, app_instance, title, **kwargs):
-        super().__init__(master, **kwargs)
+        super().__init__(master, fg_color="transparent", **kwargs)
         self.app = app_instance
         self.connect_db = self.app.connect_db
 
-        # Moderner Titel oben in jedem Frame
-        self.title_label = ctk.CTkLabel(
-            self, 
-            text=title, 
-            font=ctk.CTkFont(size=26, weight="bold")
-        )
-        self.title_label.pack(pady=(20, 10))
 
     def clear_fields(self, *widgets):
         """Hilfsmethode zum Leeren von Eingabefeldern."""
         for widget in widgets:
             widget.delete(0, 'end')
 
+    def apply_treeview_theme(self, tree_widget):
+        """Erzeugt ein fließendes, modernes Tabellen-Styling ohne Altlasten."""
+        style = ttk.Style()
+        style.theme_use("default") # Überschreibt OS-Standard-Restriktionen
+
+        current_mode = ctk.get_appearance_mode().lower()
+
+        if current_mode == "dark":
+            bg_color = "#161925"
+            field_bg = "#161925"
+            text_color = "#FFFFFF"
+            selected_bg = "#7000FF"
+            header_bg = "#1E2235"
+        else:
+            bg_color = "#FFFFFF"
+            field_bg = "#FFFFFF"
+            text_color = "#1C1C1E"
+            selected_bg = "#007AFF"
+            header_bg = "#E5E9F0"
+        
+        style.configure(
+            "Custom.Treeview",
+            background=bg_color,
+            foreground=text_color,
+            fieldbackground=field_bg,
+            rowheight=38,
+            font=("SF Pro Text", 11),
+            borderwidth=0
+        )
+
+        #Selektionsfarben
+        style.map(
+            "Custom.Treeview",
+            background=[("selected", selected_bg)],
+            foreground=[("selected", "#FFFFFF")]
+        )
+
+        style.configure(
+            "Custom.Treeview.Heading",
+            background=header_bg,
+            foreground=text_color,
+            relief="flat",
+            font=("SF Pro Text", 12, "bold")
+        )
+
+        style.map(
+            "Custom.Treeview.Heading",
+            background=[("active", selected_bg)],
+            foreground=[("active", "#FFFFFF")]
+        )
+
+
 # --- WARENEINGANG ---
 class WareneingangWindow(BaseFrame):
     def __init__(self, master, app_instance, **kwargs):
         super().__init__(master, app_instance, "Wareneingang buchen", **kwargs)
 
-        self.container = ctk.CTkFrame(self)
+        self.container = ctk.CTkFrame(self, corner_radius=20, fg_color=BG_CARD, border_width=0)
         self.container.pack(fill="both", expand=True, padx=40, pady=20)
 
-        ctk.CTkLabel(self.container, text="Artikel (Name oder Nummer):").pack(pady=(20, 0))
-        self.artikel_input = ctk.CTkEntry(self.container, width=350, placeholder_text="z.B. Art-001")
+        ctk.CTkLabel(self.container, text="Wareneingang buchen", font=("SF Pro Display", 13), text_color=TEXT_MAIN).pack(pady=(10,0))
+
+        ctk.CTkLabel(self.container, text="Artikel (Name oder Nummer):", font=("SF Pro Text", 13), text_color=TEXT_MAIN).pack(pady=(10, 0))
+        self.artikel_input = ctk.CTkEntry(self.container, width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR, placeholder_text="z.B. Art-001")
         self.artikel_input.pack(pady=10)
 
-        ctk.CTkLabel(self.container, text="Anzahl hinzufügen:").pack(pady=(10, 0))
-        self.menge_input = ctk.CTkEntry(self.container, width=350, placeholder_text="Menge")
+        ctk.CTkLabel(self.container, text="Anzahl hinzufügen:", font=("SF Pro Display", 22, "bold"), text_color=TEXT_MAIN).pack(pady=(30, 20))
+        self.menge_input = ctk.CTkEntry(self.container, width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR, placeholder_text="Menge")
         self.menge_input.pack(pady=10)
 
-        self.status_label = ctk.CTkLabel(self.container, text="", text_color="gray")
+        self.status_label = ctk.CTkLabel(self.container, text="", font=("SF Pro Text", 13))
         self.status_label.pack(pady=10)
 
-        self.btn = ctk.CTkButton(self.container, text="Bestand erhöhen", command=self.process)
+        self.btn = ctk.CTkButton(self.container, text="Bestand erhöhen", height=40, width= 200, corner_radius=10, fg_color=ACCENT_COLOR, font=("SF Pro Text", 14, "bold"), command=self.process)
         self.btn.pack(pady=20)
 
     def process(self):
@@ -76,45 +130,55 @@ class InventoryWindow(BaseFrame):
     def __init__(self, master, app_instance, **kwargs):
         super().__init__(master, app_instance, "Lagerübersicht", **kwargs)
 
-        # Suchleiste
-        self.search_bar = ctk.CTkEntry(self, placeholder_text="Suche nach Name oder Nummer...", width=500)
-        self.search_bar.pack(pady=10, padx=20)
+        # Obere Steuerungs-Kachel für Suche
+        search_card = ctk.CTkFrame(self, corner_radius=15, fg_color=BG_CARD)
+        search_card.pack(fill="x", padx=20, pady=(10, 0))
+
+        self.search_bar = ctk.CTkEntry(
+            search_card,
+            placeholder_text="Suche nach Name oder Nummer...",
+            width=500, height=38, corner_radius=10,
+            fg_color=BG_MAIN, border_color=HOVER_COLOR
+        )
+
+        self.search_bar.pack(pady=10, padx=20, side="left")
         self.search_bar.bind("<KeyRelease>", lambda e: self.refresh_data())
 
+
         # Tabellen-Container
-        self.table_container = ctk.CTkFrame(self)
+        self.table_container = ctk.CTkFrame(self, corner_radius=20, fg_color=BG_CARD)
         self.table_container.pack(fill="both", expand=True, padx=20, pady=20)
 
-        # Styling für den Treeview (Standard-Tkinter sieht sonst alt aus)
-        style = ttk.Style()
-        style.theme_use("clam")
-        style.configure("Treeview", background="#2b2b2b", foreground="white", fieldbackground="#2b2b2b", borderwidth=0)
-        style.map("Treeview", background=[('selected', '#1f538d')])
-
         cols = ("ID", "Name", "Bestand", "Lagerort", "Art.-Nr.")
-        self.tree = ttk.Treeview(self.table_container, columns=cols, show="headings")
+        self.tree = ttk.Treeview(self.table_container, columns=cols, show="headings", style="Custom.Treeview")
         
         for col in cols:
             self.tree.heading(col, text=col)
             self.tree.column(col, width=120, anchor="center")
 
-        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.pack(side="left", fill="both", expand=True, padx=15, pady=15)
         
         scroll = ctk.CTkScrollbar(self.table_container, command=self.tree.yview)
-        scroll.pack(side="right", fill="y")
+        scroll.pack(side="right", fill="y", padx=(0, 10), pady=15)
         self.tree.configure(yscrollcommand=scroll.set)
 
         self.refresh_data()
 
+
     def refresh_data(self):
-        term = self.search_bar.get()
+        #Aktualisiert Styles Dynamisch beim Tab-Wechsel (wichtig für Echtzeit-Theme-Wechsel)
+        self.apply_treeview_theme(self.tree)
+
+        term = self.search_bar.get().strip()
         for item in self.tree.get_children(): self.tree.delete(item)
         
         conn = self.connect_db()
         if term:
-            cur = conn.execute("SELECT * FROM artikel WHERE name LIKE ? OR artikelnummer LIKE ?", (f"%{term}%", f"%{term}%"))
+            query = "SELECT rowid, name, menge, standort, artikelnummer FROM artikel WHERE name LIKE ? OR artikelnummer LIKE ?"
+            cur = conn.execute(query, (f"%{term}%", f"%{term}%"))
         else:
-            cur = conn.execute("SELECT * FROM artikel")
+            query = "SELECT rowid, name, menge, standort, artikelnummer FROM artikel"
+            cur = conn.execute(query)
         
         for row in cur.fetchall():
             self.tree.insert("", "end", values=row)
@@ -125,21 +189,23 @@ class WarenausgangWindow(BaseFrame):
     def __init__(self, master, app_instance, **kwargs):
         super().__init__(master, app_instance, "Warenausgang / Entnahme", **kwargs)
 
-        self.container = ctk.CTkFrame(self)
+        self.container = ctk.CTkFrame(self, corner_radius=20, fg_color=BG_CARD)
         self.container.pack(fill="both", expand=True, padx=40, pady=20)
 
-        ctk.CTkLabel(self.container, text="Artikel (Name oder Nummer):").pack(pady=(20, 0))
-        self.art_in = ctk.CTkEntry(self.container, width=350)
+        ctk.CTkLabel(self.container, text="Warenausgang / Entnahme", font=("SF Pro Display", 22, "bold"), text_color=TEXT_MAIN).pack(pady=(30, 20))
+
+        ctk.CTkLabel(self.container, text="Artikel (Name oder Nummer):", font=("SF Pro Display", 13)).pack(pady=(10, 0))
+        self.art_in = ctk.CTkEntry(self.container, width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.art_in.pack(pady=5)
 
-        ctk.CTkLabel(self.container, text="Menge entnehmen:").pack(pady=(10, 0))
-        self.qty_in = ctk.CTkEntry(self.container, width=350)
+        ctk.CTkLabel(self.container, text="Menge entnehmen:", font=("SF Pro Display", 13)).pack(pady=(10, 0))
+        self.qty_in = ctk.CTkEntry(self.container, width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.qty_in.pack(pady=5)
 
-        self.status = ctk.CTkLabel(self.container, text="")
+        self.status = ctk.CTkLabel(self.container, text="", font=("SF Pro Text", 13))
         self.status.pack(pady=10)
 
-        ctk.CTkButton(self.container, text="Entnahme buchen", fg_color="#c0392b", hover_color="#a93226", command=self.process).pack(pady=20)
+        ctk.CTkButton(self.container, text="Entnahme buchen", fg_color=("#E53E3E", "#A51D24"), hover_color=("#C53030", "#731217"), font=("SF Pro Text", 14, "bold") ,command=self.process).pack(pady=20)
 
     def process(self):
         art = self.art_in.get().strip()
@@ -172,19 +238,21 @@ class ArtikelanlageWindow(BaseFrame):
     def __init__(self, master, app_instance, **kwargs):
         super().__init__(master, app_instance, "Neuen Artikel anlegen", **kwargs)
 
-        f = ctk.CTkFrame(self)
+        f = ctk.CTkFrame(self, corner_radius=20, fg_color=BG_CARD)
         f.pack(fill="both", expand=True, padx=40, pady=20)
 
-        self.in_name = ctk.CTkEntry(f, placeholder_text="Bezeichnung", width=350)
+        ctk.CTkLabel(f, text="Neuen Artikel registrieren", font=("SF Pro Display", 22, "bold"), text_color=TEXT_MAIN).pack(pady=(30,15))
+
+        self.in_name = ctk.CTkEntry(f, placeholder_text="Bezeichnung", width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.in_name.pack(pady=10)
-        self.in_nr = ctk.CTkEntry(f, placeholder_text="Artikelnummer (Eindeutig)", width=350)
+        self.in_nr = ctk.CTkEntry(f, placeholder_text="Artikelnummer (Eindeutig)", width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.in_nr.pack(pady=10)
-        self.in_qty = ctk.CTkEntry(f, placeholder_text="Anfangsbestand", width=350)
+        self.in_qty = ctk.CTkEntry(f, placeholder_text="Anfangsbestand", width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.in_qty.pack(pady=10)
-        self.in_loc = ctk.CTkEntry(f, placeholder_text="Lagerort (z.B. Regal A1)", width=350)
+        self.in_loc = ctk.CTkEntry(f, placeholder_text="Lagerort (z.B. Regal A1)", width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.in_loc.pack(pady=10)
 
-        ctk.CTkButton(f, text="In Datenbank speichern", command=self.save).pack(pady=20)
+        ctk.CTkButton(f, text="In Datenbank speichern", height=42, width=220, corner_radius=10, fg_color=ACCENT_COLOR, font=("SF Pro Text", 14, "bold"), command=self.save).pack(pady=25)
 
     def save(self):
         try:
@@ -203,21 +271,22 @@ class OrderingWindow(BaseFrame):
     def __init__(self, master, app_instance, **kwargs):
         super().__init__(master, app_instance, "Nachbestellungen prüfen", **kwargs)
 
-        self.info = ctk.CTkLabel(self, text="Folgende Artikel haben einen kritischen Bestand (< 5 Stück):")
-        self.info.pack(pady=10)
+        self.info = ctk.CTkLabel(self, text="Folgende Artikel haben einen kritischen Bestand (< 5 Stück):", font=("SF Pro Display", 20, "bold"), text_color=TEXT_MAIN)
+        self.info.pack(pady=(20,10), padx=20, anchor="w")
 
-        self.table_f = ctk.CTkFrame(self)
+        self.table_f = ctk.CTkFrame(self, corner_radius=20, fg_color=BG_CARD)
         self.table_f.pack(fill="both", expand=True, padx=20, pady=10)
 
-        self.tree = ttk.Treeview(self.table_f, columns=("N", "B"), show="headings")
+        self.tree = ttk.Treeview(self.table_f, columns=("N", "B"), show="headings", style="Custom.Treeview")
         self.tree.heading("N", text="Artikelname")
         self.tree.heading("B", text="Aktueller Bestand")
-        self.tree.pack(fill="both", expand=True)
+        self.tree.pack(fill="both", expand=True, padx=15, pady=15)
 
-        ctk.CTkButton(self, text="Liste aktualisieren", command=self.load).pack(pady=10)
-        self.load()
+        ctk.CTkButton(self, text="Liste aktualisieren", height=38, corner_radius=10, fg_color=ACCENT_COLOR, font=("SF Pro Text", 13, "bold"),command=self.load).pack(pady=15)
+
 
     def load(self):
+        self.apply_treeview_theme(self.tree)
         for i in self.tree.get_children(): self.tree.delete(i)
         conn = self.connect_db()
         cur = conn.execute("SELECT name, menge FROM artikel WHERE menge < 5")
@@ -230,17 +299,19 @@ class RetourenWindow(BaseFrame):
     def __init__(self, master, app_instance, **kwargs):
         super().__init__(master, app_instance, "Retouren erfassen", **kwargs)
 
-        f = ctk.CTkFrame(self)
+        f = ctk.CTkFrame(self, corner_radius=20, fg_color=BG_CARD)
         f.pack(fill="both", expand=True, padx=40, pady=20)
 
-        self.art_in = ctk.CTkEntry(f, placeholder_text="Artikelnummer", width=350)
+        ctk.CTkLabel(f, text="Retouren erfassen", font=("SF Pro Display", 22, "bold"), text_color=TEXT_MAIN).pack(pady=(30,15))
+
+        self.art_in = ctk.CTkEntry(f, placeholder_text="Artikelnummer", width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.art_in.pack(pady=10)
-        self.qty_in = ctk.CTkEntry(f, placeholder_text="Menge", width=350)
+        self.qty_in = ctk.CTkEntry(f, placeholder_text="Menge", width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.qty_in.pack(pady=10)
-        self.reason = ctk.CTkEntry(f, placeholder_text="Grund (Optional)", width=350)
+        self.reason = ctk.CTkEntry(f, placeholder_text="Grund (Optional)", width=350, height=38, corner_radius=10, fg_color=BG_MAIN, border_color=HOVER_COLOR)
         self.reason.pack(pady=10)
 
-        ctk.CTkButton(f, text="Retoure einbuchen", command=self.process).pack(pady=20)
+        ctk.CTkButton(f, text="Retoure einbuchen", height=40, width=200, corner_radius=10, fg_color=ACCENT_COLOR, font=("SF Pro Text", 14, "bold"), command=self.process).pack(pady=25)
 
     def process(self):
         # Hier nutzen wir einfach die Wareneingangs-Logik

@@ -4,3 +4,4 @@ sqlmodel
 django
 djangorestframework
 pillow
+customtkinter

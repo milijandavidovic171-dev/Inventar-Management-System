@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import messagebox
 from PIL import Image, ImageTk
 import os
+import hashlib 
 
 # Importiere alle Fensterklassen aus windows.py
 from windows import (
@@ -10,13 +11,53 @@ from windows import (
     ArtikelanlageWindow, OrderingWindow, RetourenWindow
 )
 
+def init_user_db(connect_db_func):
+    """Erstellt die Benutzertabelle und legt den Standard-Admin an, falls noch kein Benutzer existiert."""
+    try:
+        conn = connect_db_func()
+        cursor = conn.cursor()
+
+        # Tabelle erstellen für Benutzer
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS users (
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL
+            )
+        ''')
+
+        #Prüfen ob bereits Benutzer existieren, wenn nicht, lege den Standard-Admin an
+        cursor.execute("SELECT COUNT(*) FROM users")
+        if cursor.fetchone()[0] == 0:
+            # Passwort Admin Hashen
+            default_passwort = "admin"
+            password_hash = hashlib.sha256(default_passwort.encode()).hexdigest()
+
+            cursor.execute(
+                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+                ("admin", password_hash, "Admin")
+            )
+            conn.commit()
+            print("Standard-Admin-Benutzer angelegt: Benutzername: 'admin', Passwort: 'admin' (Bitte sofort ändern!)")
+        conn.close()
+    except Exception as e:
+        print(f"Fehler bei der Initialisierung der Benutzerdatenbank: {e}")
+
 
 class InventoryApp(ctk.CTk):
     def __init__(self):
         super().__init__()
         
         self.title("Inventar-Management-System")
-        self.geometry("1200x750")
+        self.center_window(1280, 850)
+
+             # --- Pfade und Ressourcen ---
+        self.script_dir = os.path.dirname(os.path.abspath(__file__))
+        self.db_path = os.path.join(self.script_dir, 'inventar.db')
+        self.assets_dir = os.path.join(self.script_dir, "assets")
+        
+        self.current_user = None
+        self.current_role = None
 
         # Format: Light-Mode-Farben, Dark-Mode-Farben
         self.BG_MAIN = ("#F2F4F7", "#0F111A") # Sehr tiefes Dunkelblau für den Hintergrund
@@ -25,16 +66,12 @@ class InventoryApp(ctk.CTk):
         self.HOVER_COLOR = ("#E5E9F0", "#22263F") # Heller Grauton für Hover im Light Mode, dunkleres Grau für Dark Mode
         self.TEXT_MAIN = ("#1C1C1E", "#FFFFFF") # Sehr dunkles Grau für Text im Light Mode, reines Weiß für Dark Mode
 
-
-        # --- Pfade und Ressourcen ---
-        self.script_dir = os.path.dirname(os.path.abspath(__file__))
-        self.db_path = os.path.join(self.script_dir, 'inventar.db')
-        self.assets_dir = os.path.join(self.script_dir, "assets")
-
         # --- Design Initialisieren ---
         saved_theme = self.load_theme_from_config()
         ctk.set_appearance_mode(saved_theme)
         self.configure(fg_color=self.BG_MAIN)
+
+        init_user_db(self.connect_db)  # Initialisiert die Benutzerdatenbank und legt den Admin an, falls noch kein Benutzer existiert
 
         # --- Native Menüleiste ---
         self.setup_menubar()
@@ -42,6 +79,9 @@ class InventoryApp(ctk.CTk):
         # --- Topbar--- (Profil - Header)
         self.top_bar = ctk.CTkFrame(self, height=70, corner_radius=0, fg_color="transparent")
         self.top_bar.pack(side="top", fill="x", padx=10)
+
+        self.user_label = ctk.CTkLabel(self.top_bar, text="", font=("SF Pro Text", 14))
+        self.user_label.pack(side="right", padx=20)
 
         # --- Sidebar --- (Fließendes Design mit abgerundeten Ecken und Schatteneffekt)
         self.sidebar_frame = ctk.CTkFrame(self, width=220, corner_radius=20, fg_color=self.BG_CARD)
@@ -59,8 +99,60 @@ class InventoryApp(ctk.CTk):
         self.create_frames()
         self.create_sidebar_buttons()
 
-        # -- Startseite anzeigen --
+        self.withdraw()  # Hauptfenster vorübergehend ausblenden, bis der Login abgeschlossen ist
+        self.after(100, self.show_login)  # Login-Fenster nach kurzer Verzögerung anzeigen
+
+    def center_window(self, width, height):
+        """Zentriert das Fenster auf dem Bildschirm."""
+        screen_width = self.winfo_screenwidth()
+        screen_height = self.winfo_screenheight()
+
+        x = (screen_width - width) // 2
+        y = (screen_height - height) // 2
+
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+    def show_login(self):
+        """Öffnet das Login_Fenster"""
+        LoginWindow(self, self.login_success)
+
+    def login_success(self, username, role):
+        """Wird aufgerufen, wenn die Logindaten korrekt sind. Setzt den aktuellen Benutzer und die Rolle, zeigt das Hauptfenster und das Dashboard an."""
+        self.current_user = username
+        self.current_role = role
+
+        self.deiconify()  # Hauptfenster anzeigen
+
+        # rechte vergeben basierend auf der Rolle (z.B. Admin, Lagerist, etc.)
+        self.apply_user_permissions()
+
+        # Update den Profil-Headerknopf mit dem Benutzernamen und Rolle
+        self.user_label.configure(text=f"{username} ({role})")
+
+        # Nach erfolgreichem Login, zeige das Dashboard an
         self.show_frame("WelcomeFrame")
+
+    def apply_user_permissions(self):
+        """Schaltet Funktionen frei oder sperrt sie basierend auf der Rolle des Benutzers."""
+        for widget in self.sidebar_frame.winfo_children():
+            if isinstance(widget, ctk.CTkButton):
+                btn_text = widget.cget("text")
+
+                # Einschränkungen für Lageristen
+                if self.current_role == "Mitarbeiter":
+                    if btn_text in ["Artikelanlage", "Bestellungen"]:
+                        widget.configure(state="disabled", fg_color="#333A42", text_color="#555555")  # Deaktiviert und grauer Text
+
+                # Einschränkungen für Gäste (sofern implementiert)
+                elif self.current_role == "Gast":
+                    if btn_text in ["Lager", "Wareneingang", "Warenausgang", "Artikelanlage", "Bestellungen", "Retouren"]:
+                        widget.configure(state="disabled", fg_color="#333A42", text_color="#555555")  # Deaktiviert und grauer Text
+                
+                # Admins haben Zugriff auf alle Funktionen, daher keine Einschränkungen
+                elif self.current_role == "Admin":
+                    if btn_text != "Beenden":  # Beenden Button bleibt immer aktiv
+                        widget.configure(state="normal", fg_color=self.ACCENT_COLOR, text_color=self.TEXT_MAIN)  # Alle Buttons aktivieren
+
 
     def load_theme_from_config(self):
         """Lädt das gespeicherte Theme aus der JSON-Datei und setzt es als aktuelles Erscheinungsbild."""
@@ -211,6 +303,105 @@ class InventoryApp(ctk.CTk):
         """Stellt eine Verbindung zur SQLite Datenbank her."""
         import sqlite3
         return sqlite3.connect(os.path.join(self.script_dir, 'inventar.db'))
+    
+
+class LoginWindow(ctk.CTkToplevel):
+    def __init__(self, parent, on_login_success):
+        super().__init__(parent)
+        self.parent = parent
+        self.on_login_success = on_login_success
+
+        self.title("Login")
+        self.resizable(False, False)
+
+        # Breite und Höhe definieren
+        width = 450
+        height = 500
+
+        # Mitte berechnen für das Login-Fenster
+        screen_width = self.winfo_screenwidth()
+        screen_height = self.winfo_screenheight()
+        x = (screen_width - width) // 2
+        y = (screen_height - height) // 2
+
+        # Geometrie setzen
+        self.geometry(f"{width}x{height}+{x}+{y}")
+
+        # Design-Farben aus der App übernehmen
+        self.configure(fg_color=parent.BG_CARD)
+
+        # Schließen-Button abfangen, um die App zu beenden, wenn das Login-Fenster geschlossen wird
+        self.protocol("WM_DELETE_WINDOW", self.parent.quit)
+
+        #UI Elemente
+        # Card-Container (Schwebender Look)
+        card = ctk.CTkFrame(self, corner_radius=20, fg_color=parent.BG_MAIN)
+        card.pack(fill="both", expand=True, padx=30, pady=30)
+
+        ctk.CTkLabel(
+            card,
+            text="Bitte Melden Sie sich an",
+            font=ctk.CTkFont(family="SF Pro Display", size=26, weight="bold"),
+            text_color=parent.TEXT_MAIN
+        ).pack(pady=(30, 20))
+
+        # Benutzername
+        ctk.CTkLabel(card, text="Benutzername:", font=("SF Pro Text", 13), text_color=parent.TEXT_MAIN).pack(anchor="w", padx=40, pady=(10, 2))
+        self.username_input = ctk.CTkEntry(card, width=320, height=40, corner_radius=10, fg_color=parent.BG_MAIN, border_color=parent.HOVER_COLOR)
+        self.username_input.pack(pady=5)
+
+        # Passwort
+        ctk.CTkLabel(card, text="Passwort:", font=("SF Pro Text", 13), text_color=parent.TEXT_MAIN).pack(anchor="w", padx=40, pady=(10, 2))
+        self.password_input = ctk.CTkEntry(card, width=320, height=40, corner_radius=10, fg_color=parent.BG_MAIN, border_color=parent.HOVER_COLOR, show="*")
+        self.password_input.pack(pady=5)
+
+        self.error_label = ctk.CTkLabel(card, text="", font=("SF Pro Text", 12), text_color="#E53E3E")
+        self.error_label.pack(pady=(5, 0))
+
+        # Login Button
+        self.login_btn = ctk.CTkButton(
+            card,
+            text="Anmelden",
+            height=45,
+            width=200,
+            corner_radius=10,
+            fg_color=parent.ACCENT_COLOR,
+            font=("SF Pro Text", 14, "bold"),
+            command=self.check_credentials
+        )
+        self.login_btn.pack(pady=(10, 20))
+    
+    def check_credentials(self):
+        """Überprüft die eingegebenen Anmeldedaten gegen die Datenbank."""
+        import hashlib
+        
+        username = self.username_input.get().strip()
+        password = self.password_input.get().strip()
+
+        if not username or not password:
+            self.error_label.configure(text="Bitte geben Sie sowohl Benutzername als auch Passwort ein.")
+            return
+        
+        password_hash = hashlib.sha256(password.encode()).hexdigest()
+
+        try:
+            conn = self.parent.connect_db()
+            cursor = conn.cursor()
+            cursor.execute("SELECT username, role FROM users WHERE username = ? AND password_hash = ?", (username, password_hash))
+            result = cursor.fetchone()
+            conn.close()
+
+            if result:
+                user_role = result[1]
+                # Bei erfolgreichem Login, rufe die Callback-Funktion auf und übergebe die Rolle des Benutzers
+                self.grab_release()  # Modalität aufheben
+                self.destroy()  # Login-Fenster schließen
+                self.on_login_success(username, user_role)  # Callback mit Benutzername und Rolle aufrufen
+            else:
+                self.error_label.configure(text="Ungültige Anmeldedaten. Bitte versuchen Sie es erneut.")
+        except Exception as e:
+            self.error_label.configure(text=f"Fehler bei der Anmeldung: {e}")
+
 
 # --- Startbildschirm (Dashboard) ---
 class WelcomeFrame(ctk.CTkFrame):
@@ -232,7 +423,7 @@ class WelcomeFrame(ctk.CTkFrame):
 
 
         cards = [
-            ("Lagerbestand", "InventarWindow", "inventory.png"),
+            ("Lagerbestand", "InventoryWindow", "inventory.png"),
             ("Wareneingang", "WareneingangWindow", "add-item.png"),
             ("Warenausgang", "WarenausgangWindow", "tracking.png"),
             ("Artikelanlage", "ArtikelanlageWindow","order-fulfillment.png"),
@@ -241,28 +432,15 @@ class WelcomeFrame(ctk.CTkFrame):
         ]
 
         row, col = 1, 0
-        for title,target, icon_file in cards:
-            # Eine Kachel erstellen (Frame mit Rahmen)
-            # Die Kachelnutz das neue Edle Container Design mit abgerundeten Ecken und Schatteneffekt
+        for title, target, icon_file in cards:
             card = ctk.CTkFrame(self, corner_radius=20, fg_color=controller.BG_CARD, border_width=0)
             card.grid(row=row, column=col, padx=15, pady=15, sticky="nsew")
 
-            # Icon laden und Skalieren
-            # ctk_instance.assets_dir Variable verwenden, um den Pfad zum Assets-Ordner zu erhalten
             img_path = os.path.join(self.controller.assets_dir, icon_file)
-
             try:
-                # PIL Image Laden und Skalieren
                 pil_img = Image.open(img_path)
-                # PIL Resize verwenden, um die Größe des Bildes anzupassen
-                ctk_img = ctk.CTkImage(
-                    light_image=pil_img,
-                    dark_image=pil_img,
-                    size=(100, 100)
-                )
-
+                ctk_img = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=(100, 100))
             except Exception as e:
-                print(f"Icon '{icon_file}' konnte nicht geladen werden. Fallback: Kein Icon. \nFehler: {e}")
                 ctk_img = None
 
 
@@ -330,4 +508,5 @@ class SettingsWindow(ctk.CTkToplevel):
 
 if __name__ == "__main__":
     app = InventoryApp()
+    app.resizable(False, False)
     app.mainloop()
